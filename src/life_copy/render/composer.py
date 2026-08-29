@@ -68,12 +68,15 @@ def build_filtergraph(
     fps: int,
     transition_duration: float,
     subtitle_path: str | Path,
+    zoompan_input_scale: float = 1.5,
 ) -> str:
     parts: list[str] = []
     frames = 150
+    scale_width = max(1, int(round(width * zoompan_input_scale)))
+    scale_height = max(1, int(round(height * zoompan_input_scale)))
     for index in range(scene_count):
         parts.append(
-            f"[{index}:v]scale={width * 2}:{height * 2},"
+            f"[{index}:v]scale={scale_width}:{scale_height},"
             f"zoompan=z='min(zoom+0.0012,1.06)':"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
             f"d={frames}:s={width}x{height}:fps={fps},"
@@ -148,13 +151,28 @@ def _build_compose_filtergraph(
         if scene.kind == "shot" and scene.image_path and scene.image_path.exists():
             frames = max(1, int(round(scene.duration_seconds * fps)))
             zoom = config.render.zoompan_max_zoom
-            parts.append(
-                f"[{index}:v]scale={width * 2}:{height * 2},"
-                f"zoompan=z='min(zoom+0.0012,{zoom})':"
-                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"d={frames}:s={width}x{height}:fps={fps},"
-                f"format=yuv420p,setsar=1,settb=AVTB,fps={fps}[v{index}]"
-            )
+            if zoom <= 1.0:
+                parts.append(
+                    f"[{index}:v]loop=loop=-1:size=1,"
+                    f"trim=duration={scene.duration_seconds:.3f},"
+                    f"setpts=PTS-STARTPTS,"
+                    f"scale={width}:{height},"
+                    f"format=yuv420p,setsar=1,settb=AVTB,fps={fps}[v{index}]"
+                )
+            else:
+                scale_width = max(
+                    1, int(round(width * config.render.zoompan_input_scale))
+                )
+                scale_height = max(
+                    1, int(round(height * config.render.zoompan_input_scale))
+                )
+                parts.append(
+                    f"[{index}:v]scale={scale_width}:{scale_height},"
+                    f"zoompan=z='min(zoom+0.0012,{zoom})':"
+                    f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                    f"d={frames}:s={width}x{height}:fps={fps},"
+                    f"format=yuv420p,setsar=1,settb=AVTB,fps={fps}[v{index}]"
+                )
         else:
             parts.append(
                 f"[{index}:v]trim=duration={scene.duration_seconds:.3f},"
@@ -164,6 +182,11 @@ def _build_compose_filtergraph(
 
     if len(scenes) == 1:
         parts.append("[v0]null[vout]")
+    elif transition <= 0:
+        inputs = "".join(f"[v{index}]" for index in range(len(scenes)))
+        parts.append(
+            f"{inputs}concat=n={len(scenes)}:v=1:a=0[vout]"
+        )
     else:
         for index in range(1, len(scenes)):
             first = f"x{index - 1}" if index > 1 else "v0"
@@ -235,6 +258,7 @@ def compose(
 ) -> Path:
     output_path = Path(output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    part_path = output_path.with_name(output_path.name + ".part.mp4")
     cues = build_subtitle_cues(timeline, config)
     srt_path = output_path.with_suffix(".srt")
     srt_path.write_text(build_srt(cues), encoding="utf-8")
@@ -309,9 +333,13 @@ def compose(
             str(config.render.audio_sample_rate),
             "-movflags",
             "+faststart",
-            str(output_path),
+            str(part_path),
         ]
         run_ffmpeg(args, timeout=config.app.ffmpeg_timeout_seconds)
+        part_path.replace(output_path)
+    except Exception:
+        part_path.unlink(missing_ok=True)
+        raise
     finally:
         ass_path.unlink(missing_ok=True)
         if script_file is not None:

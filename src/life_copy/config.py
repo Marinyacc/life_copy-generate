@@ -30,9 +30,9 @@ class AppConfigModel(BaseModel):
 
 
 class SiliconFlowConfig(BaseModel):
-    base_url: str = "https://api.siliconflow.com/v1"
+    base_url: str = "https://api.siliconflow.cn/v1"
     api_key_env: str = "SILICONFLOW_API_KEY"
-    timeout_seconds: float = 120.0
+    timeout_seconds: float = 300.0
     max_attempts_per_stage: int = Field(default=3, ge=1)
     backoff_base_seconds: float = 1.0
     backoff_max_seconds: float = 30.0
@@ -43,6 +43,7 @@ class CopyModelConfig(BaseModel):
     name: str
     cost_per_input_token: float = 0.0
     cost_per_output_token: float = 0.0
+    json_mode: bool = False
 
 
 class ImageModelConfig(BaseModel):
@@ -89,6 +90,9 @@ class ImageConfig(BaseModel):
         "统一概念插画风格，电影级光影，16:9 横构图，画面安静、有叙事感，不要文字和边框"
     )
     download_timeout_seconds: float = 120.0
+    rate_limit_interval_seconds: float = Field(default=30.0, ge=0)
+    rate_limit_retry_after_seconds: float = Field(default=65.0, ge=0)
+    max_attempts_per_image: int = Field(default=8, ge=1)
     max_width: int = 2048
     max_height: int = 2048
     models: list[ImageModelConfig]
@@ -112,7 +116,7 @@ class RenderConfig(BaseModel):
     pixel_format: str = "yuv420p"
     audio_sample_rate: int = Field(default=48000, gt=0)
     audio_bitrate: str = "192k"
-    preset: str = "medium"
+    preset: str = "fast"
     target_shot_duration: float = 5.0
     min_shot_duration: float = 4.0
     max_shot_duration: float = 6.0
@@ -127,11 +131,12 @@ class RenderConfig(BaseModel):
     bgm_dir: str = "assets/bgm"
     bgm_duck_level_db: float = -20
     zoompan_max_zoom: float = 1.06
+    zoompan_input_scale: float = Field(default=1.5, ge=1.0, le=3.0)
     ken_burns_min_duration: float = 5.0
     min_shots: int = 60
     max_shots: int = 80
     min_shot_narration_chars: int = 12
-    max_shot_narration_chars: int = 26
+    max_shot_narration_chars: int = 30
 
 
 class CostLimits(BaseModel):
@@ -180,23 +185,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
                 "name": "Qwen/Qwen2.5-7B-Instruct",
                 "cost_per_input_token": 0.0,
                 "cost_per_output_token": 0.0,
+                "json_mode": True,
             },
         ]
     },
     "image": {
+        "rate_limit_interval_seconds": 30.0,
+        "rate_limit_retry_after_seconds": 65.0,
+        "max_attempts_per_image": 8,
         "models": [
-            {"name": "black-forest-labs/FLUX.1-schnell", "cost_per_image": 0.0},
             {"name": "Kwai-Kolors/Kolors", "cost_per_image": 0.0},
         ]
     },
     "tts": {
         "models": [
             {
-                "name": "fishaudio/fish-speech-1.5",
-                "voice": "fishaudio/fish-speech-1.5:benjamin",
+                "name": "fnlp/MOSS-TTSD-v0.5",
+                "voice": "fnlp/MOSS-TTSD-v0.5:alex",
                 "cost_per_utf8_byte": 0.0,
             },
-            {"name": "IndexTeam/IndexTTS-2", "voice": None, "cost_per_utf8_byte": 0.0},
         ]
     },
 }

@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
+import time
 import wave
 from pathlib import Path
 
@@ -24,7 +26,12 @@ def find_ffprobe_exe() -> Path | None:
         return None
 
 
-def run_ffmpeg(args: list[str | Path], timeout: float) -> subprocess.CompletedProcess:
+def run_ffmpeg(
+    args: list[str | Path],
+    timeout: float,
+    *,
+    show_progress: bool = True,
+) -> subprocess.CompletedProcess:
     command = [str(argument) for argument in args]
     normalized: list[str] = []
     index = 0
@@ -41,20 +48,57 @@ def run_ffmpeg(args: list[str | Path], timeout: float) -> subprocess.CompletedPr
             continue
         normalized.append(command[index])
         index += 1
-    try:
-        result = subprocess.run(
-            normalized,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RenderError(f"FFmpeg 超时: {exc}") from exc
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip()[-2000:]
+    process = subprocess.Popen(
+        normalized,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+        errors="replace",
+    )
+    if process.stderr is None:
+        process.kill()
+        raise RenderError("无法读取 FFmpeg 错误输出")
+
+    started_at = time.monotonic()
+    stderr_lines: list[str] = []
+    while True:
+        if time.monotonic() - started_at > timeout:
+            process.kill()
+            process.wait()
+            raise RenderError(
+                f"FFmpeg 超时: 超过 {timeout:g} 秒未完成"
+            )
+        line = process.stderr.readline()
+        if line:
+            stderr_lines.append(line.rstrip())
+            if len(stderr_lines) > 30:
+                stderr_lines.pop(0)
+            if show_progress:
+                match = re.search(
+                    r"time=(\d+:\d+:\d+(?:\.\d+)?)",
+                    line,
+                )
+                if match:
+                    sys.stderr.write(f"\rFFmpeg 进度: {match.group(1)}")
+                    sys.stderr.flush()
+            continue
+        if process.poll() is not None:
+            break
+
+    return_code = process.wait()
+    if show_progress:
+        sys.stderr.write("\n")
+        sys.stderr.flush()
+    if return_code != 0:
+        detail = "\n".join(stderr_lines[-30:])[-2000:]
         raise RenderError(f"FFmpeg 执行失败: {detail}")
-    return result
+    return subprocess.CompletedProcess(
+        normalized,
+        return_code,
+        stdout="",
+        stderr="\n".join(stderr_lines),
+    )
 
 
 def build_final_ffmpeg_args(
@@ -234,7 +278,14 @@ def probe_audio_duration(path: str | Path) -> float:
             frames = handle.getnframes()
             rate = handle.getframerate()
             if rate:
-                return frames / rate
+                duration = frames / rate
+                channels = handle.getnchannels()
+                sample_width = handle.getsampwidth()
+                if channels and sample_width:
+                    bytes_per_second = rate * channels * sample_width
+                    max_duration = target.stat().st_size / bytes_per_second
+                    duration = min(duration, max_duration)
+                return duration
     raise RenderError(f"无法探测音频时长: {target}")
 
 

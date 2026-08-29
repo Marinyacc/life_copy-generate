@@ -100,7 +100,7 @@ copy config.example.yaml config.yaml   # Windows
 - 忽略空行和以 `#` 开头的整行注释
 - 不解析行内 `#`，例如 `人生副本 #3` 是合法主题
 - 保留输入顺序，不去重
-- 单主题限制为 1-80 个 Unicode 字符，超长主题标记为 `skipped`
+- 单主题限制为 1-500 个 Unicode 字符，超长主题标记为 `skipped`
 
 ## 5. CLI 使用
 

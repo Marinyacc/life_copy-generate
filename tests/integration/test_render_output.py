@@ -23,6 +23,10 @@ def config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
             "app": loaded.app.model_copy(update={"output_dir": tmp_path / "output"}),
             "render": loaded.render.model_copy(
                 update={
+                    "width": 1920,
+                    "height": 1080,
+                    "fps": 30,
+                    "video_codec": "libx264",
                     "min_shot_duration": 1.0,
                     "intro_duration": 1.0,
                     "ending_duration": 1.0,

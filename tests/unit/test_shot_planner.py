@@ -55,6 +55,53 @@ def test_each_shot_has_narration_and_image_prompt(
     )
 
 
+def test_shots_include_narration_in_image_prompt(
+    config, valid_script_dict: dict
+) -> None:
+    script = Script.model_validate(valid_script_dict)
+
+    shots = build_shots(script, config)
+
+    assert all(
+        shot.narration.strip("。！？；!?;，、： \n\t") in shot.image_prompt
+        for shot in shots
+    )
+    assert len({shot.image_prompt for shot in shots}) == len(shots)
+
+
+def test_shots_do_not_start_with_punctuation(
+    config, valid_script_dict: dict
+) -> None:
+    script = Script.model_validate(valid_script_dict)
+
+    shots = build_shots(script, config)
+
+    leading_punctuation = "。！？；!?;，、："
+    assert all(
+        shot.narration[:1] not in leading_punctuation for shot in shots
+    )
+
+
+def test_build_shots_never_leaves_a_short_tail(
+    config, valid_script_dict: dict
+) -> None:
+    chapters = [
+        {**chapter, "narration": "旁" * 450}
+        for chapter in valid_script_dict["chapters"]
+    ]
+    script = Script.model_validate({**valid_script_dict, "chapters": chapters})
+
+    shots = build_shots(script, config)
+
+    assert all(
+        config.render.min_shot_narration_chars
+        <= len(shot.narration)
+        <= config.render.max_shot_narration_chars
+        for shot in shots
+    )
+    assert config.render.min_shots <= len(shots) <= config.render.max_shots
+
+
 def test_shot_planning_fails_when_text_cannot_fill_min_shots(
     config, valid_script_dict: dict
 ) -> None:
@@ -74,4 +121,3 @@ def test_shot_planning_fails_when_text_cannot_fill_min_shots(
 
     with pytest.raises(Exception):
         build_shots(script, config)
-

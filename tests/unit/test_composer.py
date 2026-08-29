@@ -18,7 +18,7 @@ def test_filtergraph_contains_camera_transition_subtitles_and_ducking() -> None:
     )
 
     assert "zoompan" in graph
+    assert "scale=2880:1620" in graph
     assert "xfade" in graph
     assert "subtitles" in graph
     assert "sidechaincompress" in graph
-

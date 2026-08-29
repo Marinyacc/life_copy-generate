@@ -14,32 +14,43 @@ def test_default_config_uses_documented_model_order(
 ) -> None:
     monkeypatch.setenv("SILICONFLOW_API_KEY", "test-key")
 
-    config = load_config()
+    path = tmp_path / "config.yaml"
+    path.write_text("", encoding="utf-8")
+    config = load_config(path)
 
     assert [model.name for model in config.copy.models] == [
         "deepseek-ai/DeepSeek-V3",
         "Qwen/Qwen2.5-7B-Instruct",
     ]
+    assert [model.json_mode for model in config.copy.models] == [
+        False,
+        True,
+    ]
     assert [model.name for model in config.image.models] == [
-        "black-forest-labs/FLUX.1-schnell",
         "Kwai-Kolors/Kolors",
     ]
+    assert config.image.rate_limit_interval_seconds == 30.0
+    assert config.image.rate_limit_retry_after_seconds == 65.0
+    assert config.image.max_attempts_per_image == 8
     assert [model.name for model in config.tts.models] == [
-        "fishaudio/fish-speech-1.5",
-        "IndexTeam/IndexTTS-2",
+        "fnlp/MOSS-TTSD-v0.5",
     ]
 
 
 def test_default_shot_and_image_limits_match_multishot_design(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("SILICONFLOW_API_KEY", "test-key")
 
-    config = load_config()
+    path = tmp_path / "config.yaml"
+    path.write_text("", encoding="utf-8")
+    config = load_config(path)
 
     assert config.render.min_shots == 60
     assert config.render.max_shots == 80
     assert config.render.target_shot_duration == 5.0
+    assert config.render.preset == "fast"
+    assert config.render.zoompan_input_scale == 1.5
     assert config.cost_limits.max_images == 80
 
 
@@ -57,6 +68,7 @@ def test_missing_api_key_raises_configuration_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
+    monkeypatch.setattr("life_copy.config.load_dotenv", lambda: None)
 
     with pytest.raises(ConfigurationError, match="SILICONFLOW_API_KEY"):
         load_config()

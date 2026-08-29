@@ -17,6 +17,12 @@ def prepare_tts_text(text: str) -> str:
     return text.strip()
 
 
+def _format_model_input(text: str, model_name: str) -> str:
+    if "MOSS-TTSD" in model_name:
+        return f"[S1]{text}"
+    return text
+
+
 class TTSProvider:
     stage = "tts"
 
@@ -38,9 +44,10 @@ class TTSProvider:
         topic_slug = self.work_dir.parent.name if self.work_dir.parent.name else "topic"
 
         def request(model: Any) -> ProviderResult[Path]:
+            input_text = _format_model_input(cleaned, model.name)
             payload: dict[str, Any] = {
                 "model": model.name,
-                "input": cleaned,
+                "input": input_text,
                 "response_format": self.config.tts.response_format,
                 "sample_rate": self.config.tts.sample_rate,
                 "speed": self.config.tts.speed,

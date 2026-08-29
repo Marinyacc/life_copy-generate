@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,15 @@ class ImageProvider:
         self.seed = seed
         self.client = SiliconFlowClient(config)
         self.events = events
+        self._last_request_at: float | None = None
+
+    def _wait_for_rate_limit(self) -> None:
+        if self._last_request_at is None:
+            return
+        elapsed = time.monotonic() - self._last_request_at
+        wait_seconds = self.config.image.rate_limit_interval_seconds - elapsed
+        if wait_seconds > 0:
+            time.sleep(wait_seconds)
 
     def generate(
         self, shot: Shot, shot_index: int
@@ -57,6 +67,8 @@ class ImageProvider:
         topic_slug = self.work_dir.name
 
         def request(model: Any) -> ProviderResult[Path]:
+            self._wait_for_rate_limit()
+            self._last_request_at = time.monotonic()
             payload = {
                 "model": model.name,
                 "prompt": f"{self.config.image.style_prefix}。{shot.image_prompt}",
@@ -88,6 +100,10 @@ class ImageProvider:
             topic_slug,
             self.events,
             request,
+            max_attempts=self.config.image.max_attempts_per_image,
+            rate_limit_retry_after_seconds=(
+                self.config.image.rate_limit_retry_after_seconds
+            ),
         )
 
     def _download(

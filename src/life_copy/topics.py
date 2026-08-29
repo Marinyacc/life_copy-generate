@@ -17,7 +17,7 @@ class TopicParseResult:
 
 
 class TopicParser:
-    def __init__(self, max_topic_chars: int = 80) -> None:
+    def __init__(self, max_topic_chars: int = 500) -> None:
         self.max_topic_chars = max_topic_chars
 
     def parse(self, path: str | Path) -> TopicParseResult:

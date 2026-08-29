@@ -5,6 +5,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
@@ -35,7 +36,16 @@ class ProviderNetworkError(ProviderRetryableError):
 
 
 class ProviderRateLimitError(ProviderRetryableError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: str = "provider_error",
+        status: int | None = None,
+        retry_after_seconds: float | None = None,
+    ) -> None:
+        super().__init__(message, reason=reason, status=status)
+        self.retry_after_seconds = retry_after_seconds
 
 
 class ProviderServerError(ProviderRetryableError):
@@ -56,6 +66,25 @@ def is_retryable_http_status(status: int) -> bool:
 
 def backoff_seconds(attempt: int, base_seconds: float, max_seconds: float) -> float:
     return min(base_seconds * (2 ** (attempt - 1)), max_seconds)
+
+
+def parse_retry_after(value: str | None) -> float | None:
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        retry_at = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=timezone.utc)
+    return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
 
 
 T = TypeVar("T")
@@ -110,10 +139,14 @@ class SiliconFlowClient:
         if status < 400:
             return response
         if status == 429:
+            retry_after_seconds = parse_retry_after(
+                response.headers.get("Retry-After")
+            )
             raise ProviderRateLimitError(
                 f"HTTP {status}: rate limited",
                 reason=f"http_{status}",
                 status=status,
+                retry_after_seconds=retry_after_seconds,
             )
         if 500 <= status < 600:
             raise ProviderServerError(
@@ -178,15 +211,23 @@ def execute_with_fallback(
     topic_slug: str | None,
     events: EventLogger | None,
     request: Any,
+    switch_after_attempts: int = 1,
+    max_attempts: int | None = None,
+    rate_limit_retry_after_seconds: float | None = None,
 ) -> ProviderResult:
-    max_attempts = config.siliconflow.max_attempts_per_stage
+    stage_max_attempts = (
+        max_attempts
+        if max_attempts is not None
+        else config.siliconflow.max_attempts_per_stage
+    )
     attempts = 0
     model_index = 0
     switched = False
     switch_reason: str | None = None
     last_error: Exception | None = None
+    model_failures = 0
 
-    while attempts < max_attempts:
+    while attempts < stage_max_attempts:
         attempts += 1
         model = models[model_index]
         try:
@@ -207,6 +248,7 @@ def execute_with_fallback(
             return result
         except ProviderRetryableError as exc:
             last_error = exc
+            model_failures += 1
             reason = exc.reason or "retryable_error"
             error_text = str(exc) or reason
             if events is not None:
@@ -217,10 +259,15 @@ def execute_with_fallback(
                     status="failed",
                     error=error_text,
                 )
-            if model_index + 1 < len(models) and not switched:
+            if (
+                model_index + 1 < len(models)
+                and not switched
+                and model_failures >= switch_after_attempts
+            ):
                 model_index += 1
                 switched = True
                 switch_reason = reason
+                model_failures = 0
                 if events is not None:
                     events.log(
                         stage=stage,
@@ -230,13 +277,23 @@ def execute_with_fallback(
                         switch_reason=reason,
                         error=error_text,
                     )
-            time.sleep(
-                backoff_seconds(
+            wait_seconds: float | None
+            if isinstance(exc, ProviderRateLimitError):
+                wait_seconds = (
+                    exc.retry_after_seconds
+                    if exc.retry_after_seconds is not None
+                    else rate_limit_retry_after_seconds
+                )
+            else:
+                wait_seconds = None
+            if wait_seconds is None:
+                wait_seconds = backoff_seconds(
                     attempts,
                     config.siliconflow.backoff_base_seconds,
                     config.siliconflow.backoff_max_seconds,
                 )
-            )
+            if attempts < stage_max_attempts:
+                time.sleep(wait_seconds)
         except ProviderError:
             raise
 

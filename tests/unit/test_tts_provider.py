@@ -34,10 +34,10 @@ def test_tts_request_uses_audio_speech_and_input_field(
         )
 
     request = json.loads(route.calls[0].request.content)
-    assert request["model"] == "fishaudio/fish-speech-1.5"
-    assert request["input"] == "这是一段旁白"
+    assert request["model"] == "fnlp/MOSS-TTSD-v0.5"
+    assert request["input"] == "[S1]这是一段旁白"
     assert "text" not in request
-    assert request["voice"] == "fishaudio/fish-speech-1.5:benjamin"
+    assert request["voice"] == "fnlp/MOSS-TTSD-v0.5:alex"
     assert request["response_format"] == "wav"
     assert request["sample_rate"] == 44100
     assert result.value.exists()

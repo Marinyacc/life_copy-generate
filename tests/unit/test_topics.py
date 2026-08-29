@@ -65,3 +65,12 @@ def test_overlong_topic_is_marked_invalid(tmp_path: Path) -> None:
     assert len(result.invalid) == 1
     assert result.invalid[0].reason == "too_long"
 
+
+def test_default_topic_limit_is_500_chars(tmp_path: Path) -> None:
+    path = tmp_path / "topics.txt"
+    path.write_text("长" * 500 + "\n", encoding="utf-8")
+
+    result = TopicParser().parse(path)
+
+    assert result.valid == ["长" * 500]
+    assert result.invalid == []

@@ -8,9 +8,9 @@ app:
   log_level: INFO
 
 siliconflow:
-  base_url: https://api.siliconflow.com/v1
+  base_url: https://api.siliconflow.cn/v1
   api_key_env: SILICONFLOW_API_KEY
-  timeout_seconds: 120.0
+  timeout_seconds: 300.0
   max_attempts_per_stage: 3
   backoff_base_seconds: 1.0
   backoff_max_seconds: 30.0
@@ -45,17 +45,19 @@ copy:
     - name: Qwen/Qwen2.5-7B-Instruct
       cost_per_input_token: 0.0
       cost_per_output_token: 0.0
+      json_mode: true
 
 image:
   image_size: 1024x576
   output_format: jpeg
   style_prefix: "统一概念插画风格，电影级光影，16:9 横构图，画面安静、有叙事感，不要文字和边框"
   download_timeout_seconds: 120.0
+  rate_limit_interval_seconds: 30.0
+  rate_limit_retry_after_seconds: 65.0
+  max_attempts_per_image: 8
   max_width: 2048
   max_height: 2048
   models:
-    - name: black-forest-labs/FLUX.1-schnell
-      cost_per_image: 0.0
     - name: Kwai-Kolors/Kolors
       cost_per_image: 0.0
 
@@ -65,11 +67,8 @@ tts:
   speed: 0.95
   gain: 0.0
   models:
-    - name: fishaudio/fish-speech-1.5
-      voice: fishaudio/fish-speech-1.5:benjamin
-      cost_per_utf8_byte: 0.0
-    - name: IndexTeam/IndexTTS-2
-      voice: null
+    - name: fnlp/MOSS-TTSD-v0.5
+      voice: fnlp/MOSS-TTSD-v0.5:alex
       cost_per_utf8_byte: 0.0
 
 render:
@@ -82,7 +81,7 @@ render:
   pixel_format: yuv420p
   audio_sample_rate: 48000
   audio_bitrate: 192k
-  preset: medium
+  preset: fast
   target_shot_duration: 5.0
   min_shot_duration: 4.0
   max_shot_duration: 6.0
@@ -97,11 +96,12 @@ render:
   bgm_dir: assets/bgm
   bgm_duck_level_db: -20
   zoompan_max_zoom: 1.06
+  zoompan_input_scale: 1.5
   ken_burns_min_duration: 5.0
   min_shots: 60
   max_shots: 80
   min_shot_narration_chars: 12
-  max_shot_narration_chars: 26
+  max_shot_narration_chars: 30
 
 cost_limits:
   max_copy_tokens: 6000

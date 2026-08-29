@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,7 +34,10 @@ KNOWN_MOODS = {"calm", "tense", "mysterious", "uplifting", "sad", "warm", "epic"
 def extract_script_json(content: str) -> dict[str, Any]:
     text = content.strip()
     if text.startswith("{"):
-        return json.loads(text)
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            pass
     match = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
     if match:
         return json.loads(match.group(1).strip())
@@ -206,17 +210,60 @@ def estimate_duration_seconds(script: Script, config: AppConfig) -> float:
     )
 
 
+def _target_narration_length(script: Script, config: AppConfig) -> int:
+    fixed_chars = len(script.hook) + len(script.ending)
+    target_total = config.copy.min_script_chars + 120
+    per_chapter = math.ceil(max(1, target_total - fixed_chars) / len(script.chapters))
+    return min(
+        config.copy.max_narration_chars - 10,
+        max(config.copy.min_narration_chars, per_chapter),
+    )
+
+
+def _chat_content(body: Any) -> str:
+    if not isinstance(body, dict):
+        raise ScriptParseError("响应不是 JSON 对象")
+    try:
+        content = body["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ScriptParseError("choices 响应结构不完整") from exc
+    if not isinstance(content, str) or not content.strip():
+        raise ScriptParseError("响应内容为空")
+    return content.strip()
+
+
+def _expansion_prompt(narration: str, target_chars: int) -> str:
+    return (
+        f"请把下面这段旁白扩写到 {target_chars} 字左右，"
+        "保持沉稳男声朗读风格，补充场景细节、内心独白和情绪推进。"
+        "不要输出标题、解释、Markdown、引号或任何前后缀，只输出旁白正文。\n\n"
+        f"{narration}"
+    )
+
+
 def _system_prompt() -> str:
     return (
         "你是一名中文视频脚本策划，输出简体中文。\n"
         "文案结构必须符合“进入人生副本 -> 3-5 个章节 -> 副本结算/金句”。\n"
         "每章旁白适合沉稳男声朗读，避免口语化填充词。\n"
-        "每章图片提示词用于生成本章统一风格的概念插画，不固定人物外观。\n"
+        "每章图片提示词用于生成本章统一风格的概念插画，"
+        "必须包含 2-3 个可切换的视觉焦点，不固定人物外观。\n"
         "输出只包含 JSON，不输出 Markdown 说明。"
     )
 
 
-def _user_prompt(topic: str) -> str:
+def _user_prompt(
+    topic: str,
+    config: AppConfig,
+    feedback: str | None = None,
+) -> str:
+    c = config.copy
+    feedback_block = ""
+    if feedback:
+        feedback_block = (
+            "\n上一轮生成未通过，请修复后只返回一个合法 JSON 对象：\n"
+            f"{feedback}\n"
+        )
     return f"""主题：{topic}
 
 请生成《人生副本》脚本，要求：
@@ -224,7 +271,17 @@ def _user_prompt(topic: str) -> str:
 2. 章节数量为 3-5 章。
 3. 每章包含 heading、narration、image_prompt、bgm_mood。
 4. 结尾金句独立成段，完成“副本结算”。
-5. 全片旁白预计 5-8 分钟，中文普通话朗读。
+5. 中文字数严格按以下范围控制（按 Unicode 字符数计算）：
+   - hook：{c.min_hook_chars}-{c.max_hook_chars} 字
+   - 每章 narration：{c.min_narration_chars}-{c.max_narration_chars} 字
+   - 每章 image_prompt：{c.min_image_prompt_chars}-{c.max_image_prompt_chars} 字，
+     包含具体场景、主体、背景和至少 2 个可切换的视觉焦点
+   - ending：{c.min_ending_chars}-{c.max_ending_chars} 字
+   - hook + 所有 narration + ending 总计：{c.min_script_chars}-{c.max_script_chars} 字
+   - 预计总时长：{c.min_duration_seconds}-{c.max_duration_seconds} 秒
+6. 中文普通话朗读，旁白适合沉稳男声，避免口语化填充词。
+7. 只返回一个合法 JSON 对象；属性名和字符串必须使用双引号，不要 Markdown 代码块、注释、尾逗号或 JSON 之外的解释。
+{feedback_block}
 
 返回以下 JSON 结构：
 {{
@@ -259,23 +316,32 @@ class CopyProvider:
 
     def generate(self, topic: str) -> ProviderResult[Script]:
         topic_slug = slugify(topic)
+        feedback: str | None = None
 
         def request(model: Any) -> ProviderResult[Script]:
+            nonlocal feedback
             payload = {
                 "model": model.name,
                 "messages": [
                     {"role": "system", "content": _system_prompt()},
-                    {"role": "user", "content": _user_prompt(topic)},
+                    {"role": "user", "content": _user_prompt(topic, self.config, feedback)},
                 ],
                 "max_tokens": self.config.copy.max_output_tokens,
                 "temperature": self.config.copy.temperature,
             }
+            if model.json_mode:
+                payload["response_format"] = {"type": "json_object"}
             response = self.client.post_json("/chat/completions", payload)
             body = response.json()
             try:
                 raw = extract_script_payload(body)
                 script = Script.model_validate(raw)
             except (ScriptParseError, ValueError) as exc:
+                feedback = (
+                    "上一轮响应无法解析为合法 JSON。"
+                    "请只返回一个 JSON 对象，属性名和字符串使用双引号，"
+                    "不要输出 Markdown、注释或多余文字。"
+                )
                 raise ProviderRetryableError(
                     f"脚本解析失败: {exc}", reason="invalid_json"
                 ) from exc
@@ -284,8 +350,12 @@ class CopyProvider:
                 topic_slug,
                 self.config.copy.required_tag,
             )
+            script = self._expand_short_script(script, model)
             validation = validate_script(script, self.config)
             if not validation.valid:
+                feedback = "上一轮脚本校验失败：\n" + "\n".join(
+                    f"- {error}" for error in validation.errors
+                )
                 raise ProviderRetryableError(
                     "脚本校验失败: " + "; ".join(validation.errors),
                     reason="script_validation_failed",
@@ -313,4 +383,64 @@ class CopyProvider:
             topic_slug,
             self.events,
             request,
+            switch_after_attempts=2,
         )
+
+    def _expand_short_script(self, script: Script, model: Any) -> Script:
+        if not script.chapters:
+            return script
+        lengths = [len(chapter.narration) for chapter in script.chapters]
+        total_narration_chars = (
+            len(script.hook) + sum(lengths) + len(script.ending)
+        )
+        if (
+            total_narration_chars >= self.config.copy.min_script_chars
+            and all(
+                length >= self.config.copy.min_narration_chars
+                for length in lengths
+            )
+        ):
+            return script
+
+        target = _target_narration_length(script, self.config)
+        expanded: list[Chapter] = []
+        for chapter in script.chapters:
+            if len(chapter.narration) >= target:
+                expanded.append(chapter)
+                continue
+            response = self.client.post_json(
+                "/chat/completions",
+                {
+                    "model": model.name,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "你是中文视频脚本编辑，只输出旁白正文。",
+                        },
+                        {
+                            "role": "user",
+                            "content": _expansion_prompt(
+                                chapter.narration, target
+                            ),
+                        },
+                    ],
+                    "max_tokens": 1024,
+                    "temperature": 0.6,
+                },
+            )
+            try:
+                narration = _chat_content(response.json())
+            except ScriptParseError as exc:
+                raise ProviderRetryableError(
+                    f"章节扩写响应解析失败: {exc}",
+                    reason="chapter_expansion_invalid",
+                ) from exc
+            narration = re.sub(
+                r"^(旁白|文案)\s*[:：]\s*", "", narration
+            ).strip()
+            if len(narration) > self.config.copy.max_narration_chars:
+                narration = narration[: self.config.copy.max_narration_chars]
+            expanded.append(
+                chapter.model_copy(update={"narration": narration})
+            )
+        return script.model_copy(update={"chapters": expanded})
