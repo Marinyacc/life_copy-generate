@@ -1,0 +1,9 @@
+pydantic>=2
+PyYAML
+python-dotenv
+httpx
+Pillow
+imageio-ffmpeg
+pytest
+pytest-mock
+respx

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "life-copy"
+version = "0.1.0"
+description = "《人生副本》类视频自动化合成系统"
+requires-python = ">=3.14"
+dependencies = [
+    "pydantic>=2",
+    "PyYAML",
+    "python-dotenv",
+    "httpx",
+    "Pillow",
+    "imageio-ffmpeg",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-mock",
+    "respx",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,115 @@
+app:
+  output_dir: output
+  runs_dir: .runs
+  run_id: null
+  concurrency: 1
+  ffmpeg_timeout_seconds: 3600
+  cleanup_intermediates: true
+  log_level: INFO
+
+siliconflow:
+  base_url: https://api.siliconflow.com/v1
+  api_key_env: SILICONFLOW_API_KEY
+  timeout_seconds: 120.0
+  max_attempts_per_stage: 3
+  backoff_base_seconds: 1.0
+  backoff_max_seconds: 30.0
+
+copy:
+  max_output_tokens: 4096
+  temperature: 0.7
+  min_title_chars: 1
+  max_title_chars: 40
+  min_hook_chars: 40
+  max_hook_chars: 180
+  min_heading_chars: 1
+  max_heading_chars: 30
+  min_chapters: 3
+  max_chapters: 5
+  min_narration_chars: 220
+  max_narration_chars: 450
+  min_image_prompt_chars: 40
+  max_image_prompt_chars: 400
+  min_ending_chars: 30
+  max_ending_chars: 160
+  min_script_chars: 1300
+  max_script_chars: 2600
+  min_duration_seconds: 300
+  max_duration_seconds: 480
+  estimated_cn_chars_per_second: 4.2
+  required_tag: "人生副本"
+  models:
+    - name: deepseek-ai/DeepSeek-V3
+      cost_per_input_token: 0.0
+      cost_per_output_token: 0.0
+    - name: Qwen/Qwen2.5-7B-Instruct
+      cost_per_input_token: 0.0
+      cost_per_output_token: 0.0
+
+image:
+  image_size: 1024x576
+  output_format: jpeg
+  style_prefix: "统一概念插画风格，电影级光影，16:9 横构图，画面安静、有叙事感，不要文字和边框"
+  download_timeout_seconds: 120.0
+  max_width: 2048
+  max_height: 2048
+  models:
+    - name: black-forest-labs/FLUX.1-schnell
+      cost_per_image: 0.0
+    - name: Kwai-Kolors/Kolors
+      cost_per_image: 0.0
+
+tts:
+  response_format: wav
+  sample_rate: 44100
+  speed: 0.95
+  gain: 0.0
+  models:
+    - name: fishaudio/fish-speech-1.5
+      voice: fishaudio/fish-speech-1.5:benjamin
+      cost_per_utf8_byte: 0.0
+    - name: IndexTeam/IndexTTS-2
+      voice: null
+      cost_per_utf8_byte: 0.0
+
+render:
+  width: 1920
+  height: 1080
+  fps: 30
+  video_codec: libx264
+  audio_codec: aac
+  video_crf: 18
+  pixel_format: yuv420p
+  audio_sample_rate: 48000
+  audio_bitrate: 192k
+  preset: medium
+  target_shot_duration: 5.0
+  min_shot_duration: 4.0
+  max_shot_duration: 6.0
+  max_tail_padding: 0.5
+  transition_duration: 0.4
+  intro_duration: 3.0
+  ending_duration: 4.0
+  subtitle_font: C:/Windows/Fonts/msyh.ttc
+  subtitle_font_size: 52
+  subtitle_margin_v: 8%
+  subtitle_max_chars_per_line: 18
+  bgm_dir: assets/bgm
+  bgm_duck_level_db: -20
+  zoompan_max_zoom: 1.06
+  ken_burns_min_duration: 5.0
+  min_shots: 60
+  max_shots: 80
+  min_shot_narration_chars: 12
+  max_shot_narration_chars: 26
+
+cost_limits:
+  max_copy_tokens: 6000
+  max_images: 80
+  max_tts_chars: 20000
+
+safety:
+  blocked_keywords_file: null
+  block_violence: true
+  block_illegal: true
+  block_sensitive_politics: true

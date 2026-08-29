@@ -1,0 +1,24 @@
+{
+  "video_id": "provider-value",
+  "title": "只有两章",
+  "hook": "如果人生是一个可以重新进入的副本，你会从哪一天开始改写结局？",
+  "chapters": [
+    {
+      "index": 1,
+      "heading": "第一周目",
+      "narration": "这是第一章节的旁白。",
+      "image_prompt": "一个少年站在迷雾中的时间之门前面，电影级光影，安静，有叙事感",
+      "bgm_mood": "calm"
+    },
+    {
+      "index": 2,
+      "heading": "第二周目",
+      "narration": "这是第二章节的旁白。",
+      "image_prompt": "雨夜街角，行人撑伞经过，远处霓虹在积水里倒映",
+      "bgm_mood": "calm"
+    }
+  ],
+  "ending": "真正的人生副本没有存档点，但每一个选择都在改变下一局。",
+  "tags": ["人生副本"]
+}
+
